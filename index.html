@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Fatir Gesture Web Lite FIX</title>
+
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+
+  <style>
+    body {
+      margin: 0;
+      overflow: hidden;
+      background: black;
+      color: rgb(158, 22, 170);
+      font-family: Arial;
+    }
+
+    #welcome {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      flex-direction: column;
+      background: black;
+      z-index: 10;
+      transition: 0.8s;
+    }
+
+    button {
+      padding: 12px 25px;
+      font-size: 18px;
+      margin-top: 20px;
+      cursor: pointer;
+      border-radius: 10px;
+      border: none;
+      background: linear-gradient(45deg, cyan, purple);
+      color: white;
+    }
+
+    canvas {
+      display: none;
+    }
+  </style>
+</head>
+
+<body>
+
+<div id="welcome">
+  <h1>selamat datang di web Tirzz</h1>
+  <button onclick="startApp()">Masuk</button>
+</div>
+
+<canvas id="canvas"></canvas>
+<canvas id="bufferCanvas" style="display:none;"></canvas>
+<video id="video" autoplay playsinline style="display:none;"></video>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const buffer = document.getElementById('bufferCanvas');
+const bctx = buffer.getContext('2d', { willReadFrequently: true });
+const video = document.getElementById('video');
+
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+buffer.width = canvas.width;
+buffer.height = canvas.height;
+
+const PARTICLE_COUNT = 120;
+
+let particles = [];
+let targetPoints = [];
+let forming = false;
+let currentNumber = -1;
+let lastUpdate = 0;
+let lastFrame = 0;
+
+// INIT PARTICLE
+for (let i = 0; i < PARTICLE_COUNT; i++) {
+  particles.push({
+    x: Math.random() * canvas.width,
+    y: Math.random() * canvas.height,
+    vx: (Math.random() - 0.5) * 6, // 🔥 awalnya langsung cepat
+    vy: (Math.random() - 0.5) * 6
+  });
+}
+
+// COLOR
+function getColor(i) {
+  const t = Date.now() * 0.002;
+  return `hsl(${(i * 20 + t * 150) % 360},100%,60%)`;
+}
+
+// SHAPE
+function getNumberShape(num) {
+  bctx.clearRect(0, 0, buffer.width, buffer.height);
+
+  bctx.fillStyle = "white";
+  bctx.font = "bold 300px Arial";
+  bctx.textAlign = "center";
+  bctx.textBaseline = "middle";
+  bctx.fillText(num, buffer.width/2, buffer.height/2);
+
+  const data = bctx.getImageData(0, 0, buffer.width, buffer.height).data;
+  let points = [];
+
+  for (let y = 0; y < buffer.height; y += 10) {
+    for (let x = 0; x < buffer.width; x += 10) {
+      let i = (y * buffer.width + x) * 4;
+      if (data[i + 3] > 128) {
+        points.push({x, y});
+      }
+    }
+  }
+
+  return points;
+}
+
+// DRAW
+function draw(time) {
+  if (time - lastFrame < 30) {
+    requestAnimationFrame(draw);
+    return;
+  }
+  lastFrame = time;
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  particles.forEach((p, i) => {
+
+    if (forming && targetPoints.length > 0) {
+      let target = targetPoints[Math.floor(i / particles.length * targetPoints.length)];
+
+      p.vx += (target.x - p.x) * 0.01;
+      p.vy += (target.y - p.y) * 0.01;
+    } else {
+      // 🔥 MODE NYEBAR CEPAT BANGET
+      p.vx += (Math.random() - 0.5) * 2;
+      p.vy += (Math.random() - 0.5) * 2;
+    }
+
+    // 🔥 lebih sedikit gesekan biar tetap ngebut
+    p.vx *= 0.97;
+    p.vy *= 0.97;
+
+    p.x += p.vx;
+    p.y += p.vy;
+
+    if (p.x < 0 || p.x > canvas.width) p.vx *= -1;
+    if (p.y < 0 || p.y > canvas.height) p.vy *= -1;
+
+    ctx.fillStyle = getColor(i);
+    ctx.fillRect(p.x, p.y, 3, 3);
+  });
+
+  requestAnimationFrame(draw);
+}
+
+// START
+function startApp() {
+  const welcome = document.getElementById("welcome");
+  welcome.style.opacity = 0;
+
+  setTimeout(() => {
+    welcome.style.display = "none";
+    canvas.style.display = "block";
+    draw();
+    initCamera();
+  }, 800);
+}
+
+// MEDIAPIPE
+function initCamera() {
+  const hands = new Hands({
+    locateFile: (file) => {
+      return `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`;
+    }
+  });
+
+  hands.setOptions({
+    maxNumHands: 1,
+    modelComplexity: 0,
+    minDetectionConfidence: 0.6,
+    minTrackingConfidence: 0.6
+  });
+
+  hands.onResults(results => {
+    if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+
+      const lm = results.multiHandLandmarks[0];
+      let fingers = 0;
+
+      const tips = [8, 12, 16, 20];
+      const dips = [6, 10, 14, 18];
+
+      for (let i = 0; i < tips.length; i++) {
+        if (lm[tips[i]].y < lm[dips[i]].y) fingers++;
+      }
+
+      if (lm[4].x < lm[3].x) fingers++;
+
+      if (fingers !== currentNumber && Date.now() - lastUpdate > 800) {
+        currentNumber = fingers;
+        lastUpdate = Date.now();
+
+        setTimeout(() => {
+          targetPoints = getNumberShape(fingers);
+          forming = true;
+        }, 100);
+      }
+
+    } else {
+      forming = false;
+    }
+  });
+
+  const camera = new Camera(video, {
+    onFrame: async () => {
+      await hands.send({ image: video });
+    },
+    width: 480,
+    height: 360
+  });
+
+  camera.start();
+}
+</script>
+
+</body>
+</html>
